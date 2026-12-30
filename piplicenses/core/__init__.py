@@ -51,14 +51,6 @@ from importlib.metadata import (
     Distribution,
     PackagePath,
 )
-from typing import (
-    # See https://github.com/poetry-in-the-code/pip-licenses/issues/360
-    Any,
-    Union,
-    # NullableStr = Union[str, None]
-    # strs = Union[str, list[str]]
-    cast,
-)
 
 from .. import (
     FALLBACK_URL_KEY,
@@ -80,13 +72,23 @@ from .. import (
     normalize_version,
     re,  # import re
 )
+from .._static_types_bridge import (
+    # See https://github.com/poetry-in-the-code/pip-licenses/issues/360
+    Any,
+    FalseDichotomy,
+    SetLike,
+    Union,
+    # NullableStr = Union[str, None]
+    # NullableStrList,
+    # strs = Union[str, list[str]]
+    cast,
+)
 from ..cli import (
     Configuration,
     FromArg,
     # TODO: should import getRegexForExtraFiles (from ..cli._search_config)
 )
 from ..sorting import (
-    SetLike,
     case_insensitive_partial_match_set_diff,
     case_insensitive_partial_match_set_intersect,
     case_insensitive_set_diff,
@@ -94,9 +96,6 @@ from ..sorting import (
 )
 from ._cwe_1287_guard import validate_cwe_1287_args
 from ._license_expressions import parse_spdx_expression
-
-# See https://github.com/poetry-in-the-code/pip-licenses/issues/360
-NullableStrList = Union[list[Union[str, None]], None]
 
 SYSTEM_PACKAGES: list[str] = [
     __pkgname__,
@@ -114,7 +113,9 @@ if sys.version_info < (3, 11):
     SYSTEM_PACKAGES.append("tomli")
 
 
-def extract_urls(metadata: Message) -> dict[str, Union[str, list[str], None]]:
+def extract_urls(
+    metadata: Message,
+) -> dict[str, Union[str, SetLike[str], None]]:
     """Extract normalized project URLs from message metadata.
 
     This scans all `Project-URL` entries in the given metadata object and
@@ -177,7 +178,7 @@ def extract_urls(metadata: Message) -> dict[str, Union[str, list[str], None]]:
         >>> extract_urls(metadata)
         {'source': None}
     """
-    _urls: dict[str, Union[str, list[str], None]] = {}
+    _urls: dict[str, Union[str, SetLike[str], None]] = {}
     for entry in metadata.get_all(PEP735_URL_KEY, []):
         key, value = entry.split(",", 1)
         _norm_key: str = key.strip().lower()
@@ -218,10 +219,12 @@ def extract_homepage(metadata: Message) -> Union[str, None]:
                     by raising.
     """
     # Morally, this should be typed as a dict[str, str | list[str]] (but we'll handle None too)
-    candidates: dict[str, Union[str, list[str], None]] = extract_urls(metadata)
+    candidates: dict[str, Union[str, SetLike[str], None]] = extract_urls(
+        metadata
+    )
 
     def _help_get_first_of_many(
-        raw_input: Union[str, list[str], None],
+        raw_input: Union[str, SetLike[str], None],
     ) -> Union[str, None]:
         """Selects a up to a single string from the given input.
 
@@ -231,8 +234,8 @@ def extract_homepage(metadata: Message) -> Union[str, None]:
         Pseudo-logic:
           A. Unless the input is non-None, just return None.
           B. If input is a string, then just return the input string.
-          C. Otherwise if input is a list and has at least one value,
-             then return the first value as a string.
+          C. Otherwise if input is a SetLike and has at least one value,
+             then return one of those values as a string.
           D. Otherwise raise a ValueError (likely a regression)
 
         Args:
@@ -249,16 +252,19 @@ def extract_homepage(metadata: Message) -> Union[str, None]:
         if raw_input is not None:
             if isinstance(raw_input, str):
                 return raw_input
-            elif raw_input[0]:
-                return cast(
-                    str, raw_input[0]
-                )  # overkill explicit cast (for linters)
-            else:  # pragma: no cover
-                raise ValueError(
-                    "BUG-242: If you encounter this error, please file a regression bug."
-                    "You have found a regression bug caused by changes introduced by "
-                    "[GHI #242](https://github.com/poetry-in-the-code/pip-licenses/issues/242)"
-                ) from None
+            else:
+                _raw_next = next(iter(raw_input))
+                if _raw_next and isinstance(_raw_next, str):  # re-cast to list
+                    return cast(
+                        str, _raw_next
+                    )  # overkill explicit cast (for linters)
+                else:  # pragma: no cover
+                    raise ValueError(
+                        # added as part of 242 and updated as part of work on 395
+                        "BUG-395: If you encounter this error, please file a regression bug."
+                        "You have found a regression bug caused by changes introduced by "
+                        "[GHI #395](https://github.com/poetry-in-the-code/pip-licenses/issues/395)"
+                    ) from None
         return None
 
     # start with Core Metadata 1.2 (PEP 753)
@@ -292,7 +298,12 @@ def extract_license_from_classifiers(metadata: Message) -> list[str]:
     license_classifiers: list[str] = sorted(
         find_license_from_classifier(classifiers)
     )
-    # TODO: raise warning if metadata indicates version is 2.4+ -- see PEP 639
+    # if license_classifiers: call helper to raise warning
+    # need helper for something like:
+    # _version = metadata.get("version")
+    # if _version and _version >= 2.4:
+    #     warnings.warn("PEP-639 VIOLATION", severity=??)
+    # to raise warning if metadata indicates version is 2.4+ -- see PEP 639
     return license_classifiers
 
 
@@ -408,7 +419,10 @@ METADATA_KEYS: dict[
         Callable[
             [Message],
             Union[
-                str, list[str], dict[str, Union[str, list[str], None]], None
+                str,
+                SetLike[str],
+                dict[str, Union[str, SetLike[str], None]],
+                None,
             ],
         ]
     ],
@@ -745,6 +759,12 @@ def _do_filter_iteration(
 def _get_pkg_info(
     *args: Any, **kwargs: Any
 ) -> dict[str, Union[str, list[str], dict[str, Union[str, list[str], None]]]]:
+    """Internal helper where we handle some last remaining pre-v6.1 behavior.
+
+    Not part of the public API. anything returned from this function is
+    also subject to whimsical changes until #81 settles on what will be
+    actually maintained internally.
+    """
     pkg = None
     if len(args) > 0 and isinstance(args[0], Distribution):
         pkg = cast(Distribution, args[0])
@@ -1066,6 +1086,57 @@ def _filter_pkg_included_paths(
     return matched_rel_paths
 
 
+def _pkg_get_internal_path_attr(pkg: Distribution) -> Union[Path, None]:
+    """Return the internal '_path' attribute of a given Distribution.
+
+    Or fail closed if unavailable.
+
+    Not part of the public API.
+
+    E.g.,
+
+        >>> from importlib.metadata import PathDistribution
+        >>> from pathlib import Path
+        >>> dist = PathDistribution(Path("demo-1.0.dist-info"))
+        >>> _pkg_get_internal_path_attr(dist) == Path("demo-1.0.dist-info")
+        True
+
+        A non-distribution, or a distribution without ``_path``, fails closed:
+
+        >>> _pkg_get_internal_path_attr(object()) is None
+        True
+        >>> del dist._path
+        >>> _pkg_get_internal_path_attr(dist) is None
+        True
+
+        Values convertible to paths are normalized to :class:`Path`:
+
+        >>> dist._path = "demo-1.0.dist-info"
+        >>> _pkg_get_internal_path_attr(dist) == Path("demo-1.0.dist-info")
+        True
+        >>>
+
+    """
+    metadata_path: Union[Path, None] = None
+    if pkg and (
+        issubclass(type(pkg), (Distribution))
+        or isinstance(pkg, (Distribution))
+    ):
+        try:
+            # Private importlib.metadata attribute; fail closed if unavailable.
+            metadata_path = getattr(pkg, "_path", None)
+            if metadata_path is None:
+                return None
+            metadata_path = Path(str(metadata_path))
+        except BaseException as _baton:  # pragma: no cover
+            metadata_path = None
+            if isinstance(_baton, SystemExit):
+                raise _baton from None
+            # else:
+            del _baton  # skipcq: PTC-W0043 - cleanup any error leaks early
+    return metadata_path
+
+
 def _pkg_trusted_root(
     pkg: Distribution,
     trusted_install_root: Union[Path, None] = None,
@@ -1206,10 +1277,9 @@ def _pkg_trusted_root(
         if trusted_install_root is not None:
             return Path(trusted_install_root).resolve(strict=True)
         # Private importlib.metadata attribute; fail closed if unavailable.
-        metadata_path = getattr(pkg, "_path", None)
-        if metadata_path is None:
+        metadata_path = _pkg_get_internal_path_attr(pkg) or None
+        if metadata_path is None:  # pragma: no cover
             return None
-        metadata_path = Path(str(metadata_path))
         if not metadata_path.name.endswith((".dist-info", ".egg-info")):
             _norm_pkg_package_dir_name = normalize_pkg_name(
                 pkg.metadata["name"]
@@ -2113,7 +2183,7 @@ def _should_skip_package(
     pkg_name_and_version: str,
     conf: Union[Configuration, None] = None,
     *,
-    include_from_system: Union[bool, None] = None,
+    include_from_system: FalseDichotomy = None,
     ignore_pkgs_as_normalize: Union[list[str], None] = None,
     pkgs_as_normalize: Union[list[str], None] = None,
 ) -> bool:

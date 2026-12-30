@@ -43,8 +43,8 @@ from enum import (
     Flag,
     auto,
 )
-from typing import Union
 
+from .._static_types_bridge import FalseDichotomy
 from ._argparse_bridge import argparse  # the module
 from ._format_nomenclature import reduce_to_config_form  # the function
 
@@ -382,8 +382,8 @@ def _effective_bool(
     args: argparse.Namespace,
     dest: str,
     *,
-    default: Union[bool, None] = None,
-) -> Union[bool, None]:
+    default: FalseDichotomy = None,
+) -> FalseDichotomy:
     """Read a tri-state bool from a namespace attribute.
 
     In the v6 CLI, both --with-* and --without-* flags write to the same
@@ -397,16 +397,16 @@ def _effective_bool(
     return bool(value)
 
 
-def _tri_state(args: argparse.Namespace, attr: str) -> Union[bool, None]:
+def _tri_state(args: argparse.Namespace, attr: str) -> FalseDichotomy:
     # deprecated
     return _effective_bool(args=args, dest=attr, default=None)
 
 
-def _global_files_state(args: argparse.Namespace) -> Union[bool, None]:
+def _global_files_state(args: argparse.Namespace) -> FalseDichotomy:
     return _effective_bool(args, "with_files", default=None)
 
 
-def _global_paths_state(args: argparse.Namespace) -> Union[bool, None]:
+def _global_paths_state(args: argparse.Namespace) -> FalseDichotomy:
     return _effective_bool(args, "with_paths", default=None)
 
 
@@ -416,7 +416,7 @@ def _global_paths_state(args: argparse.Namespace) -> Union[bool, None]:
 # _format_nomenclature.reduce_to_config_form
 def _category_state(
     args: argparse.Namespace, category: FileCategory
-) -> Union[bool, None]:
+) -> FalseDichotomy:
     prefix = _category_enable_prefix(category)
     return _effective_bool(
         args,
@@ -442,7 +442,7 @@ def _category_state(
 # FileCategory, _format_nomenclature.reduce_to_config_form
 def _category_files_state(
     args: argparse.Namespace, category: FileCategory
-) -> Union[bool, None]:
+) -> FalseDichotomy:
     prefix = _category_files_prefix(category)
     return _effective_bool(
         args=args,
@@ -456,7 +456,7 @@ def _category_files_state(
 # FileCategory, _format_nomenclature.reduce_to_config_form
 def _category_paths_state(
     args: argparse.Namespace, category: FileCategory
-) -> Union[bool, None]:
+) -> FalseDichotomy:
     prefix = _category_paths_prefix(category)
     return _effective_bool(
         args=args,
@@ -677,8 +677,8 @@ def _apply_effective_bit(
     *,
     current_files: bool,
     current_paths: bool,
-    files_setting: Union[bool, None],
-    paths_setting: Union[bool, None],
+    files_setting: FalseDichotomy,
+    paths_setting: FalseDichotomy,
 ) -> tuple[bool, bool]:
     """Apply a tri-state override to current file/path booleans.
 
@@ -698,7 +698,7 @@ def _apply_effective_bit(
 def _apply_single_flag(
     current: FileFormat,
     *,
-    value: Union[bool, None],
+    value: FalseDichotomy,
     show_files: bool,
     show_paths: bool,
 ) -> FileFormat:
@@ -808,7 +808,7 @@ def _resolve_category_format(
             f"{category!r} is not supported."
         )
 
-    def _state(dest: str) -> Union[bool, None]:
+    def _state(dest: str) -> FalseDichotomy:
         return _effective_bool(args, dest, default=None)
 
     def _update_bits(
