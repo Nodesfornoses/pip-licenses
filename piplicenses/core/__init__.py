@@ -2544,12 +2544,14 @@ def _trigger_warn_on(
             used in the message).
     """
     _warn_str_token: str = f"{LEGACY_TOKEN} "  # token followed by space
-    _warn_message = "warn-on license {} was found for package {}:{}\n".format(
-        _warn_str_token.join(sorted(warned_licenses)).rstrip(" "),
-        pkg_info["name"],
-        pkg_info["version"],
+    _warn_str_warned_stub = _warn_str_token.join(
+        sorted(warned_licenses)
+    ).rstrip(" ")
+    _warn_message = (
+        f"warn-on license {_warn_str_warned_stub} was found for "
+        f"package {pkg_info['name']}:{pkg_info['version']}\n"
     )
-    # TODO: eventually add check for console (see `.isatty()`) or raise python warning from warnings
+    # See GHI-542: eventually add check for console (see `.isatty()`) or raise python warning from warnings
     sys.stderr.write(_warn_message)
 
 
@@ -2613,12 +2615,12 @@ def _check_fail_on(
             _fail_str_token: str = (
                 f"{LEGACY_TOKEN} "  # token followed by space
             )
+            _fail_str_fail_stub = _fail_str_token.join(
+                sorted(failed_licenses)
+            ).rstrip(" ")
             _fail_message = (
-                "fail-on license {} was found for package {}:{}\n".format(
-                    _fail_str_token.join(sorted(failed_licenses)).rstrip(" "),
-                    pkg_info["name"],
-                    pkg_info["version"],
-                )
+                f"fail-on license {_fail_str_fail_stub} was found for "
+                f"package {pkg_info['name']}:{pkg_info['version']}\n"
             )
             sys.stderr.write(_fail_message)
             raise SystemExit(_fail_message, 1) from None
@@ -2665,15 +2667,16 @@ def _check_allow_only(
             _allow_str_token: str = (
                 f"{LEGACY_TOKEN} "  # token followed by space
             )
+            _not_allow_msg_stub = _allow_str_token.join(
+                sorted(uncommon_licenses)
+            ).rstrip(" ")
+            _detail_msg_list = "\n\t".join(sorted(allow_only_licenses))
+            # and put it all together
             _not_allowed_message = (
-                "license {} not in allow-only licenses was found"
-                " for package {}:{}\n"
-                "Allowed licenses must be one of:\n\t{}\n\n"
-            ).format(
-                _allow_str_token.join(sorted(uncommon_licenses)).rstrip(" "),
-                pkg_info["name"],
-                pkg_info["version"],
-                "\n\t".join(sorted(allow_only_licenses)),
+                f"license {_not_allow_msg_stub} not in allow-only licenses "
+                "was found for "
+                f"package {pkg_info['name']}:{pkg_info['version']}\n"
+                f"Allowed licenses must be one of:\n\t{_detail_msg_list}\n\n"
             )
             sys.stderr.write(_not_allowed_message)
             raise SystemExit(_not_allowed_message, 1) from None
