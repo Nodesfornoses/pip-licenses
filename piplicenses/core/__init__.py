@@ -438,7 +438,7 @@ def extract_authors(metadata: Message) -> list[str]:
     Collects values from all PEP-241 `Author` fields, trimming surrounding
     whitespace, and combines them with names or addresses parsed from all
     `Author-Email` fields. Duplicate results are removed and the final values
-    are sorted. Email-field parsing uses `_email_names`, including its
+    are sorted. Email-field parsing uses :func:`_email_names`, including its
     conservative legacy fallback for ambiguous or malformed values.
 
     Args:
