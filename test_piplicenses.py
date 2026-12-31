@@ -388,28 +388,53 @@ class TestGetLicenses(CommandLineTestCase):
     def test_find_license_from_classifier(self) -> None:
         classifiers = ["License :: OSI Approved :: MIT License"]
         self.assertEqual(
-            ["MIT License"], find_license_from_classifier(classifiers)
+            {"MIT License"}, find_license_from_classifier(classifiers)
         )
 
     def test_display_multiple_license_from_classifier(self) -> None:
+        _expected_matches = [
+            "GNU General Public License v3 (GPLv3)",
+            "MIT License",
+            "Public Domain",
+        ]
+        _prohibited_matches = [
+            "OSI Approved",
+        ]
         classifiers = [
             "License :: OSI Approved",
-            "License :: OSI Approved :: GNU General Public License v3 (GPLv3)",
-            "License :: OSI Approved :: MIT License",
-            "License :: Public Domain",
-        ]
-        self.assertEqual(
-            [
-                "GNU General Public License v3 (GPLv3)",
-                "MIT License",
-                "Public Domain",
+            *[
+                f"License :: OSI Approved :: {_l}"
+                for _l in _expected_matches[:2]
             ],
-            find_license_from_classifier(classifiers),
+            # e.g., "License :: OSI Approved :: GNU General Public License v3 (GPLv3)",
+            # and "License :: OSI Approved :: MIT License",
+            *[f"License :: {_l}" for _l in _expected_matches[2:]],
+        ]
+        _actual_results = find_license_from_classifier(classifiers)
+        self.assertEqual(
+            len(_expected_matches),
+            len(_actual_results),
+            f"Multiple values, including {_expected_matches}, were expected,"
+            "but count differs",
         )
+        for _match_val in _expected_matches:
+            with self.subTest(given_value=_match_val):
+                self.assertIn(
+                    _match_val,
+                    _actual_results,
+                    f"Multiple values, including {_match_val}, were expected,"
+                    f"but not found (in {_actual_results})",
+                )
+        for _non_match_val in _prohibited_matches:
+            with self.subTest(given_value=_non_match_val):
+                self.assertNotIn(
+                    _non_match_val,
+                    _actual_results,
+                )
 
     def test_if_no_classifiers_then_no_licences_found(self) -> None:
         classifiers: list[str] = []
-        self.assertEqual([], find_license_from_classifier(classifiers))
+        self.assertEqual(set(), find_license_from_classifier(classifiers))
 
     def test_select_license_by_source(self) -> None:
         self.assertEqual(

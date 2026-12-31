@@ -30,7 +30,7 @@ pip-licenses.core
 
 The core of the pip-licenses module.
 
-To be documented.
+To be documented (better).
 """
 
 import errno
@@ -294,26 +294,125 @@ def extract_homepage(metadata: Message) -> Union[str, None]:
 
 
 def extract_license_from_classifiers(metadata: Message) -> list[str]:
-    classifiers: list[str] = metadata.get_all("Classifier", [])
-    license_classifiers: list[str] = sorted(
+    """Extract license names from the package's classifier metadata.
+
+    Reads every `Classifier` field and returns the final component of each
+    _license_ classifier, sorted alphabetically. Non-license classifiers and
+    the broad `License :: OSI Approved` classifier are ignored by this
+    classifier helper (as they do not provide any license relevant insight).
+    Values are deduplicated.
+
+    This extracts classifier values; it does not validate `Metadata-Version`
+    or issue the PEP 639 warning (yet?). Classifiers are specified as
+    _deprecated_ for `Metadata-Version >= 2.4` (and were undefined before
+    `Metadata-Version >= 1.1`.)
+
+    Args:
+        metadata: Package metadata supporting `get_all("Classifier", [])`.
+
+    Returns:
+        The sorted license names found in the classifier fields, or an empty
+        list when there are no matching classifiers.
+
+    Examples:
+        >>> from email.message import Message
+        >>> metadata = Message()
+        >>> metadata["Classifier"] = "License :: OSI Approved :: MIT License"
+        >>> metadata["Classifier"] = "Development Status :: 5 - Production/Stable"
+        >>> metadata["Classifier"] = "License :: OSI Approved :: Apache Software License"
+        >>> sorted(extract_license_from_classifiers(metadata))
+        ['Apache Software License', 'MIT License']
+
+        No license classifiers produce an empty iterable:
+
+        >>> not extract_license_from_classifiers(Message())
+        True
+    """
+    classifiers: SetLike[str] = metadata.get_all("Classifier", [])
+    license_classifiers: SetLike[str] = sorted(
         find_license_from_classifier(classifiers)
     )
     # if license_classifiers: call helper to raise warning
     # need helper for something like:
-    # _version = metadata.get("version")
+    # _version = metadata.get("Metadata-Version")
     # if _version and _version >= 2.4:
     #     warnings.warn("PEP-639 VIOLATION", severity=??)
     # to raise warning if metadata indicates version is 2.4+ -- see PEP 639
-    return license_classifiers
+    return cast(
+        # this may break SCA
+        list,  # if "6.0." in __version__ else SetLike[str]
+        license_classifiers,
+    )  # WILL change for v6.1+
 
 
-def extract_license_files(metadata: Message) -> list[str]:
+def extract_license_files(metadata: Message) -> SetLike[str]:
+    """Extract the declared license-file paths from package metadata.
+
+    Reads every PEP-639 `License-File` field and returns its value unchanged,
+    in no stable order. This function does not normalize paths or remove
+    duplicate entries, nor does it guarantee a deterministic order of entries.
+
+    Args:
+        metadata: Package metadata supporting `get_all("License-File", [])`.
+
+    Returns:
+        The sorted license-file values, or an empty list when none are declared.
+
+    Examples:
+        >>> from email.message import Message
+        >>> metadata = Message()
+        >>> metadata["License-File"] = "licenses/z.txt"
+        >>> metadata["License-File"] = "LICENSE"
+        >>> metadata["License-File"] = "LICENSE"  # yup this is not a dup
+        >>> sorted(extract_license_files(metadata))
+        ['LICENSE', 'LICENSE', 'licenses/z.txt']
+
+        >>> not extract_license_files(Message())
+        True
+    """
     _meta_files: list[str] = metadata.get_all("License-File", [])
-    license_files: list[str] = sorted(_meta_files)
-    return license_files
+    # WILL CHANGE -- see GHI-334
+    license_files: list[str] = sorted(iter(_meta_files))
+    return cast(SetLike, license_files)
 
 
 def _email_names(value: str) -> list[str]:
+    """Extract display names or addresses from an author-email field.
+
+    Parses the field with :func:`email.utils.getaddresses`. Parsed results are
+    used only when the parser returns one entry per comma outside quoted
+    strings, every entry has an address containing `@`, and every parsed
+    name occurs unchanged in the original field. For an entry without a
+    display name, its address is returned instead.
+
+    If parsing fails or those checks do not pass, returns the legacy result:
+    the portion of the value before the first `" <"`. This conservative
+    fallback avoids treating ambiguous or malformed input as a reliable list
+    of names, but is not considered a substitution for actual value sanitation.
+
+    Args:
+        value: An author-email or maintainer-email field value.
+
+    Returns:
+        The parsed display names or addresses when the parsed entries pass
+        validation; otherwise a single-item list containing the legacy value.
+
+    Examples:
+        A quoted comma in a display name is not treated as an entry separator:
+
+        >>> sorted(_email_names('"Doe, Jane" <jane@example.com>, John <john@example.com>'))
+        ['Doe, Jane', 'John']
+
+        Addresses without display names are returned as the names:
+
+        >>> sorted(_email_names('jane@example.com, john@example.com'))
+        ['jane@example.com', 'john@example.com']
+
+        An entry without a valid address uses the legacy result:
+
+        >>> _email_names("Jane Doe <not-an-address>")
+        ['Jane Doe']
+    """
     # use the parsed names only when there is one entry per comma outside
     # quoted strings (as the strict parser of newer Pythons requires),
     # every entry has a real address and every name appears unchanged
@@ -334,6 +433,34 @@ def _email_names(value: str) -> list[str]:
 
 
 def extract_authors(metadata: Message) -> list[str]:
+    """Extract and combine author names from package metadata.
+
+    Collects values from all PEP-241 `Author` fields, trimming surrounding
+    whitespace, and combines them with names or addresses parsed from all
+    `Author-Email` fields. Duplicate results are removed and the final values
+    are sorted. Email-field parsing uses `_email_names`, including its
+    conservative legacy fallback for ambiguous or malformed values.
+
+    Args:
+        metadata: Package metadata supporting `get_all` for `Author` and
+            `Author-Email` fields.
+
+    Returns:
+        The sorted, unique author names and any email addresses used in place
+        of missing display names, or an empty list when neither field is
+        present.
+
+    Examples:
+        >>> from email.message import Message
+        >>> metadata = Message()
+        >>> metadata["Author"] = " Alice Example "
+        >>> metadata["Author-Email"] = '"Doe, Jane" <jane@example.com>, Alice Example <alice@example.com>'
+        >>> sorted(extract_authors(metadata))
+        ['Alice Example', 'Doe, Jane']
+
+        >>> not extract_authors(Message())
+        True
+    """
     _combined_authors = set()
     # start with Core Metadata 1.0 authors
     # see https://packaging.python.org/en/latest/specifications/core-metadata/#author
@@ -354,6 +481,34 @@ def extract_authors(metadata: Message) -> list[str]:
 
 
 def extract_maintainers(metadata: Message) -> list[str]:
+    """Extract and combine maintainer names from package metadata.
+
+    Collects values from all PEP-345 `Maintainer` fields, trimming surrounding
+    whitespace, and combines them with names or addresses parsed from all
+    `Maintainer-Email` fields. Duplicate results are removed and the final
+    values are sorted. Email-field parsing uses :func:`_email_names`, including
+    its conservative legacy fallback for ambiguous or malformed values.
+
+    Args:
+        metadata: Package metadata supporting `get_all` for `Maintainer`
+            and `Maintainer-Email` fields.
+
+    Returns:
+        The sorted, unique maintainer names and any email addresses used in
+        place of missing display names, or an empty list when neither field
+        is present.
+
+    Examples:
+        >>> from email.message import Message
+        >>> metadata = Message()
+        >>> metadata["Maintainer"] = "Project Maintainers"
+        >>> metadata["Maintainer-Email"] = "Alex Example <alex@example.com>"
+        >>> sorted(extract_maintainers(metadata))
+        ['Alex Example', 'Project Maintainers']
+
+        >>> not extract_maintainers(Message())
+        True
+    """
     _combined_maintainers = set()
     # start with Core Metadata 1.2 Maintainers
     # see https://packaging.python.org/en/latest/specifications/core-metadata/#maintainer
@@ -371,13 +526,6 @@ def extract_maintainers(metadata: Message) -> list[str]:
         _combined_maintainers.update(_email_names(_auth_entry))
     # TODO: should normalize as per RFC-822
     return sorted(_combined_maintainers)
-
-
-# placeholder for something like
-# Value: TypeAlias = Union[str, list[str], dict[str, Union[str, list[str], None]], None]
-# E.g., Value: TypeAlias = Union[strs, dict[str, Union[strs, None]], None]
-# E.g., Value: TypeAlias = Optional[Union[strs, dict[str, Optional[strs]]]]
-# See https://github.com/poetry-in-the-code/pip-licenses/issues/360
 
 
 def case_and_type_insensitive_set_diff_helper(
@@ -518,6 +666,11 @@ def _read_readable_file_text(
     text files and attribution lists, etc.).
 
     Not part of the public API. See also: `_get_pkg_included_file`
+
+    Dev note (before for v6.0.4 release): This function needs to be
+    moved into its own private module to contain the concern of
+    `import os` stuff. This is tangent to core (as it is needed by core),
+    but is not itself a core feature to offer nor expose.
 
     [GHI-401] The file is decoded as utf-8 atm. See-also GHI #401
     """
@@ -1101,7 +1254,7 @@ def _pkg_get_internal_path_attr(pkg: Distribution) -> Union[Path, None]:
         >>> _pkg_get_internal_path_attr(dist) == Path("demo-1.0.dist-info")
         True
 
-        A non-distribution, or a distribution without ``_path``, fails closed:
+        A non-distribution, or a distribution without `_path`, fails closed:
 
         >>> _pkg_get_internal_path_attr(object()) is None
         True
@@ -1393,7 +1546,7 @@ def is_within(
         ...
         FileNotFoundError: ...
 
-        ``strict`` must be a bool.
+        `strict` must be a bool.
 
         >>> with tempfile.TemporaryDirectory() as temp:
         ...     base = Path(temp)
@@ -1510,7 +1663,7 @@ def _contained_pkg_file(
         (None, None, None)
         >>>
 
-        If no root can be established, lookup is skipped and ``None`` is
+        If no root can be established, lookup is skipped and `None` is
         returned:
 
         >>> _contained_pkg_file(SimpleNamespace(), "LICENSE")
@@ -1655,7 +1808,7 @@ def _get_pkg_license_texts_from_disk(
         ['LICENSE', 'missing', 'NOTICE']
         >>>
 
-        A falsey file list returns ``None`` without needing to read files:
+        A falsey file list returns `None` without needing to read files:
 
         >>> with patch.dict(
         ...     _get_pkg_license_texts_from_disk.__globals__,
@@ -1694,7 +1847,7 @@ def _get_pkg_license_texts_from_disk(
         ['LICENSE', 'LICENSE']
 
         A truthy file handle causes its text to be appended even when that
-        text is ``None``:
+        text is `None`:
 
         >>> with patch.dict(
         ...     _get_pkg_license_texts_from_disk.__globals__,
@@ -1726,14 +1879,65 @@ def _get_pkg_license_texts_from_disk(
     return None
 
 
-def find_license_from_classifier(classifiers: list[str]) -> list[str]:
-    licenses = []
-    for classifier in filter(lambda c: c.startswith("License"), classifiers):
-        license = classifier.split(" :: ")[-1]
+def find_license_from_classifier(classifiers: SetLike[str]) -> SetLike[str]:
+    """Extract unique license names from a set of package's classifiers.
 
-        # Through the declaration of 'Classifier: License :: OSI Approved'
-        if license != "OSI Approved":
-            licenses.append(license)
+    A classifier is considered a license classifier when it starts with
+    ``"License"`` (case-sensitive). For each such classifier, this function
+    returns the text after its final ``" :: "`` separator. The generic
+    ``"OSI Approved"`` label is excluded; more specific labels, such as
+    ``"MIT License"``, are retained.
+
+    Args:
+        classifiers: Set-like collection of classifier strings to inspect.
+
+    Returns:
+        SetLike[str]: The unique extracted license names. Returns an empty
+        collection if no license names are found.
+
+    Examples:
+        Extract a specific license label and ignore unrelated classifiers::
+
+            >>> classifiers = {
+            ...     "License :: OSI Approved :: MIT License",
+            ...     "Programming Language :: Python :: 3",
+            ... }
+            >>> sorted(find_license_from_classifier(classifiers))
+            ['MIT License']
+
+        Exclude the generic OSI approval classifier, but keep other license
+        labels::
+
+            >>> classifiers = {
+            ...     "License :: OSI Approved",
+            ...     "License :: Proprietary",
+            ... }
+            >>> sorted(find_license_from_classifier(classifiers))
+            ['Proprietary']
+
+        Duplicate extracted names appear only once::
+
+            >>> classifiers = {
+            ...     "License :: OSI Approved :: MIT License",
+            ...     "License :: MIT License",
+            ... }
+            >>> sorted(find_license_from_classifier(classifiers))
+            ['MIT License']
+
+        Return no names when there are no matching classifiers::
+
+            >>> find_license_from_classifier(
+            ...     {"Programming Language :: Python :: 3"}
+            ... )
+            set()
+    """
+    licenses = set()
+    for classifier in classifiers:
+        if classifier.startswith("License"):
+            license = classifier.split(" :: ")[-1]
+            # Through the declaration of 'Classifier: License :: OSI Approved'
+            if license != "OSI Approved":
+                licenses.add(license)
 
     return licenses
 
@@ -1800,7 +2004,7 @@ def select_license_by_source(
         ... ) == {LICENSE_UNKNOWN}
         True
 
-        Classifier selection, including the ``ALL`` nonempty-input condition:
+        Classifier selection, including the `ALL` nonempty-input condition:
 
         >>> select_license_by_source(
         ...     FromArg.CLASSIFIER, ["MIT License", "Apache-2.0"], "", ""
@@ -1823,7 +2027,7 @@ def select_license_by_source(
         ... ) == {LICENSE_UNKNOWN}
         True
 
-        Metadata selection, including the ``ALL`` nonempty-input condition:
+        Metadata selection, including the `ALL` nonempty-input condition:
 
         >>> select_license_by_source(
         ...     FromArg.META, [], "MIT", ""
@@ -1865,7 +2069,7 @@ def select_license_by_source(
         ... ) == {LICENSE_UNKNOWN}
         True
 
-        Classifier values are not filtered for ``LICENSE_UNKNOWN``:
+        Classifier values are not filtered for `LICENSE_UNKNOWN`:
 
         >>> select_license_by_source(
         ...     FromArg.CLASSIFIER, [LICENSE_UNKNOWN], "", ""

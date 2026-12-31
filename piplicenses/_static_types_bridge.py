@@ -47,6 +47,13 @@ from typing import (
     cast,  # noqa: F401 -- Re-export as part of our internal typing API
 )
 
+# placeholder for something like
+# Value: TypeAlias = Union[str, list[str], dict[str, Union[str, list[str], None]], None]
+# E.g., Value: TypeAlias = Union[strs, dict[str, Union[strs, None]], None]
+# E.g., Value: TypeAlias = Optional[Union[strs, dict[str, Optional[strs]]]]
+# See https://github.com/poetry-in-the-code/pip-licenses/issues/360
+
+
 T = TypeVar("T")
 SetLike = Union[set[T], list[T], tuple[T, ...], frozenset[T]]
 """Collections that need to behave conceptually set-like but handle more than just set."""
