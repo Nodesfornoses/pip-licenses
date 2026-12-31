@@ -406,7 +406,10 @@ def extract_metadata_version(metadata: Message) -> tuple[int, ...]:
         _part.isascii() and _part.isdigit() for _part in _parts
     ):
         return (0, 0)
-    return tuple(int(_part) for _part in _parts)
+    try:
+        return tuple(int(_part) for _part in _parts)
+    except ValueError:  # a part beyond the interpreter's digit limit
+        return (0, 0)
 
 
 # placeholder for something like

@@ -3327,6 +3327,20 @@ def test_extract_metadata_version_missing_or_malformed_is_oldest() -> None:
     )
 
 
+def test_extract_metadata_version_int_limit_falls_back() -> None:
+    if not hasattr(sys, "set_int_max_str_digits"):
+        pytest.skip("int digit limit requires Python 3.11+")
+    previous = sys.get_int_max_str_digits()
+    sys.set_int_max_str_digits(640)
+    try:
+        metadata = email.message_from_string(
+            "Metadata-Version: 2." + "9" * 1000 + "\n"
+        )
+        assert (0, 0) == extract_metadata_version(metadata)
+    finally:
+        sys.set_int_max_str_digits(previous)
+
+
 def test_pyproject_toml_args_parsed_correctly() -> None:
     # we test that parameters of different types are deserialized correctly
     pyptoject_conf = {
