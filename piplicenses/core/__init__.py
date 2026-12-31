@@ -700,15 +700,16 @@ def _read_readable_file_text(
             os.strerror(errno.EACCES),
             None,
         ) from _cause
-    except OSError as _abort_flag:  # pragma: no cover
+    except (OSError, MemoryError) as _abort_flag:  # pragma: no cover
         del _abort_flag  # skipcq: PTC-W0043 - cleanup any error leaks early
         raise ValueError("[CWE-212] Underlying host system refused.") from None
     if len(_raw_buffer) > max_bytes:
         raise ValueError(
             "[CWE-789] File exceeds the maximum allowed size"
         ) from None
-    # Match text mode's usual universal-newline behavior.
-    text = _raw_buffer.decode(encoding, errors="backslashreplace")
+    text = _raw_buffer.decode(encoding, errors="backslashreplace").replace(
+        "\r", "\n"
+    )
     return text
 
 
@@ -742,7 +743,7 @@ def _read_contained_file_text(
     further checks. See also: `_get_pkg_included_file`
 
     Raises:
-        PremissionError: If the underlying filesystem raises for an unreadable input path.
+        PermissionError: If the underlying filesystem raises for an unreadable input path.
 
     """
     if not rel_path or not pkg:  # pragma: no cover
@@ -774,6 +775,10 @@ def _read_contained_file_text(
         raise PermissionError(
             errno.EPERM, os.strerror(errno.EPERM), str(rel_path)
         ) from _baton  # or raise to fail-closed
+    except Exception as _:  # noqa: BLE001  # pragma: no cover
+        # suppress most other exceptions and just fail closed
+        del _  # skipcq: PTC-W0043 - cleanup any error and suppress
+        return (None, None)  # and fail-closed
 
 
 def _get_pkg_included_file(
@@ -1091,12 +1096,12 @@ def _get_python_sys_path(executable: str) -> list[str]:
     from subprocess import run as _subprocess_run  # nosec
 
     # env helper workaround (defense-in-depth):
-    def _starts_with_prohibited(input: str) -> bool:
+    def _not_starts_with_prohibited(inputKey: str) -> bool:
         """Not part of the public API."""
-        if not input:  # pragma: no cover
+        if not inputKey:  # pragma: no cover
             return False
         # otherwise
-        _key: str = input.upper()
+        _key: str = inputKey.upper()
         return (
             bool(
                 not _key.startswith("GITHUB_")
@@ -1133,7 +1138,7 @@ def _get_python_sys_path(executable: str) -> list[str]:
         key: value
         for key, value in os.environ.items()
         if not key.upper().startswith("PYTHON")
-        and _starts_with_prohibited(input=key)
+        and _not_starts_with_prohibited(inputKey=key)
         and key.upper() not in {"VIRTUAL_ENV", "VIRTUALENV_PROMPT"}
     }
     common_args: dict = {
