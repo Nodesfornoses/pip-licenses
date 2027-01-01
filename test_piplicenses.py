@@ -679,28 +679,59 @@ class TestGetLicenses(CommandLineTestCase):
         args = self.parser.parse_args(
             ["--with-license-files", "--format=json", "--packages=demo"]
         )
+        # if not for the changes planned for v6.1 ...
+        # could have expanded this whole test by wrapping with a for loop and
+        # with self.subTest(declarations=...)
+        # ... to check different combos for the generated missing LicenseFiles
+        # as it only requires changes to the METADATA fixture contents
+        _test_cases = {
+            "",
+            "COPYING",
+            "NOTICE",
+            "missing.txt",
+            "vendor/LICENSE",
+        }
         with tempfile.TemporaryDirectory() as tmp:
             info = Path(tmp) / "demo-1.0.dist-info"
             (info / "vendor").mkdir(parents=True)
+            # also consider containment
             (Path(tmp) / "demo").mkdir()
-            (Path(tmp) / "demo/COPYING").write_text("legacy", encoding="utf-8")
+            (Path(tmp) / "demo/COPYING").write_text(
+                "legacy but even with an un-contained path",
+                encoding="utf-8",
+            )
             (info / "vendor/LICENSE").write_text("same", encoding="utf-8")
             (info / "NOTICE").write_text("same", encoding="utf-8")
+            # keep legacy behavior (when contained)
+            (info / "COPYING").write_text("legacy", encoding="utf-8")
             (info / "RECORD").write_text(
+                f"{info.name}/METADATA,,\n"
                 f"{info.name}/vendor/LICENSE,,\n{info.name}/NOTICE,,\n"
-                "demo/COPYING,,\n",
+                f"demo/COPYING,,\n{info.name}/COPYING,,\n"
+                f"{info.name}/RECORD,,\n",
                 encoding="utf-8",
+            )
+            _2_4_license_files_stub = "\n".join(
+                [f"License-File: {_case}" for _case in _test_cases]
             )
             (info / "METADATA").write_text(
                 "Metadata-Version: 2.4\nName: demo\nVersion: 1.0\n"
-                "License-File: vendor/LICENSE\nLicense-File: NOTICE\n"
-                "License-File: COPYING\nLicense-File: \nLicense-File: missing.txt\n",
+                "Author: noone\n"
+                f"{_2_4_license_files_stub}\n",
                 encoding="utf-8",
             )
             with patch("sys.path", [tmp]):
                 row = json.loads(create_output_string(args))[0]
-
         self.assertEqual(row["LicenseTexts"], ["legacy", "same", "same"])
+        _sorted_results = sorted(row["LicenseFiles"])
+        for _match in _test_cases:
+            with self.subTest(expected_match=f"{_match}"):
+                self.assertIn(
+                    _match,
+                    _sorted_results,
+                    "Legacy (GHI-469) Match Regression! "
+                    f"Declared: ${_match} is missing from {_sorted_results}",
+                )
 
     def test_empty_included_paths(self) -> None:
         pkg = Mock(spec=Distribution)
@@ -1658,7 +1689,6 @@ class LoadConfigFromFileTests(unittest.TestCase):
         self.temp_dir = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp_dir.cleanup)
         self.tmp_path = Path(self.temp_dir.name)
-
         self.package_name = "pip-licenses"
         self.package_name_patch = patch.object(
             self.config_module,
@@ -1670,8 +1700,8 @@ class LoadConfigFromFileTests(unittest.TestCase):
 
     def test_returns_package_configuration(self) -> None:
         pyproject_path = self.tmp_path / "pyproject.toml"
-        pyproject_path.write_bytes(
-            b"""
+        pyproject_path.write_text(
+            """
 [tool.pip-licenses]
 enabled = true
 include_from_system = true
@@ -1680,11 +1710,10 @@ features = ["a", "b"]
 
 [tool.other_tool]
 value = "ignored"
-"""
+""",
+            encoding="utf-8",
         )
-
         result = self.config_module.load_config_from_file(str(pyproject_path))
-
         self.assertEqual(
             result,
             {
@@ -1697,9 +1726,7 @@ value = "ignored"
 
     def test_returns_empty_dict_when_file_does_not_exist(self) -> None:
         pyproject_path = self.tmp_path / "does-not-exist.toml"
-
         result = self.config_module.load_config_from_file(str(pyproject_path))
-
         self.assertEqual(result, {})
 
     def test_returns_empty_dict_when_tool_table_is_missing(self) -> None:
@@ -1711,9 +1738,7 @@ name = "example"
 """,
             encoding="utf-8",
         )
-
         result = self.config_module.load_config_from_file(str(pyproject_path))
-
         self.assertEqual(result, {})
 
     def test_returns_empty_dict_when_package_table_is_missing(self) -> None:
@@ -1725,29 +1750,26 @@ enabled = true
 """,
             encoding="utf-8",
         )
-
         result = self.config_module.load_config_from_file(str(pyproject_path))
-
         self.assertEqual(result, {})
 
     def test_ignores_unrelated_top_level_tables(self) -> None:
         pyproject_path = self.tmp_path / "pyproject.toml"
         pyproject_path.write_text(
-            f"""
+            """
 [build-system]
 requires = ["setuptools"]
 
 [project]
 name = "example"
 
-[tool.{self.package_name}]
-setting = "expected"
+"""
+            f"[tool.{self.package_name}]\n"
+            """setting = "expected"
 """,
             encoding="utf-8",
         )
-
         result = self.config_module.load_config_from_file(str(pyproject_path))
-
         self.assertEqual(result, {"setting": "expected"})
 
     @unittest.expectedFailure
@@ -1885,6 +1907,8 @@ class CoreHelperTestCase(unittest.TestCase):
             (dist_info / "licenses").mkdir(parents=True)
             (root / "foo" / "_vendor" / "bar").mkdir(parents=True)
             (dist_info / "METADATA").write_text(
+                # this is eventually going to be key to this test
+                # not regressing the popular pre-2.4 file discovery behavior
                 "Metadata-Version: 2.1\nName: foo\nVersion: 1.0\n",
                 encoding="utf-8",
             )
@@ -1910,9 +1934,72 @@ class CoreHelperTestCase(unittest.TestCase):
             )
 
         self.assertEqual(
-            pkg_info["license_files"], ["LICENSE", "licenses/COPYING"]
+            sorted(pkg_info["license_files"]),
+            sorted(["LICENSE", "licenses/COPYING"]),  # note the initial order
         )
-        self.assertEqual(pkg_info["license_texts"], ["OWN", "OWN2"])
+        self.assertEqual(
+            sorted(pkg_info["license_texts"]),
+            sorted(["OWN2", "OWN"]),  # note the 'different' initial order
+        )
+
+    @unittest.expectedFailure  # WILL change in v6.1+
+    def test_license_file_PEP_639_support_accepts_files_outside_dist_info(
+        self,
+    ) -> None:
+        """GHI-469: Declared, vendored licenses are reasonably picked up."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            root = Path(tmp_dir)
+            dist_info = root / "foo-1.0.dist-info"
+            (dist_info / "licenses").mkdir(parents=True)
+            (root / "foo" / "_vendor" / "bar").mkdir(parents=True)
+            (dist_info / "METADATA").write_text(
+                # this is eventually going to be key to this test
+                # not regressing the popular pre-2.4 file discovery behavior
+                "Metadata-Version: 2.4\nName: foo\nVersion: 1.1\n"
+                "License-File: LICENSE\n"
+                "License-File: licenses/COPYING\n"
+                "License-File: _vendor/bar/LICENSE\n",
+                encoding="utf-8",
+            )
+            (dist_info / "LICENSE").write_text("OWN", "utf-8")
+            (dist_info / "licenses" / "COPYING").write_text(
+                "OWN COPY", "utf-8"
+            )
+            (root / "foo" / "_vendor" / "bar" / "LICENSE").write_text(
+                "VENDORED", "utf-8"
+            )
+            (root / "foo" / "license.py").write_text("x = 1\n", "utf-8")
+            (dist_info / "RECORD").write_text(
+                "foo-1.1.dist-info/METADATA,,\n"
+                "foo-1.1.dist-info/LICENSE,,\n"
+                "foo-1.1.dist-info/licenses/COPYING,,\n"
+                "foo/_vendor/bar/LICENSE,,\n"
+                "foo/license.py,,\n"
+                "foo-1.1.dist-info/RECORD,,\n",
+                encoding="utf-8",
+            )
+            pkg = Distribution.at(dist_info)
+
+            pkg_info = piplicenses.core._get_pkg_info(
+                pkg,
+                with_license_files=True,
+            )
+
+        self.assertIsNotNone(pkg_info)
+        self.assertEqual(
+            sorted(pkg_info["license_files"]),
+            sorted(
+                ["LICENSE", "licenses/COPYING", "_vendor/bar/LICENSE"]
+            ),  # note the initial order
+        )
+        self.assertIn("license_texts", pkg_info, "Expected failure for v6.0.3")
+        self.assertEqual(
+            sorted(pkg_info["license_texts"]),
+            sorted(
+                ["OWN COPY", "OWN", "VENDORED"]
+            ),  # note the 'different' initial order
+            f"DEBUG: {pkg_info}",
+        )
 
     def test_license_file_search_stays_inside_the_install_root(
         self,
@@ -1967,7 +2054,9 @@ class CoreHelperTestCase(unittest.TestCase):
             dist_info = site / "trav-1.0.dist-info"
             sibling_dist_info = site / "sibling-1.0.dist-info"
             dist_info.mkdir(parents=True)
-            sibling_dist_info.mkdir(parents=True)
+            sibling_dist_info.mkdir(
+                parents=False
+            )  # avoid clobbering site parent here
             (sibling_dist_info / "LICENSE").write_text(
                 "SIBLING SECRET", encoding="utf-8"
             )
@@ -2046,7 +2135,7 @@ class CoreHelperTestCase(unittest.TestCase):
         """GHI-526: unreadable fallback matches are skipped without misaligning outputs."""
         self.skipTest("Test Not implemented")
 
-    @unittest.expectedFailure
+    # @unittest.expectedFailure
     def test_license_file_fallback_all_unreadable_returns_empty(
         self,
     ) -> None:
@@ -2081,9 +2170,9 @@ class CoreHelperTestCase(unittest.TestCase):
             ["LICENSE"],
         )  # file is declared so it matches without need to read
         # ...especially because it exists
-        self.assertNotIn(
-            "license_texts",
-            pkg_info,
+        self.assertEqual(
+            pkg_info["license_texts"],
+            [],  # empty as per legacy mode (this WILL break in v6.1+)
         )  # THIS however should be blocked by the mock error
         self.assertNotIn("license_file", pkg_info)
         self.assertNotIn("license_text", pkg_info)

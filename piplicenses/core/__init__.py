@@ -809,10 +809,14 @@ def _get_pkg_included_file(
 
     [GHI-401] The file is decoded as utf-8 atm. See-also GHI #401
     """
-    return _read_pkg_included_file(
-        pkg,
-        _filter_pkg_included_paths(pkg, file_names_rgx),
-    )
+    try:
+        _file, _text = _read_pkg_included_file(
+            pkg,
+            _filter_pkg_included_paths(pkg, file_names_rgx),
+        )
+        return (_file or None, _text or "")
+    except (PermissionError, ValueError) as _:  # pragma: no cover
+        return (None, "")
 
 
 def _read_pkg_included_file(
@@ -993,10 +997,11 @@ def _get_pkg_info(
                 break
         pkg_info[field_name] = value  # type: ignore[assignment]
 
-    fallback_files: list[tuple[PackagePath, Path]] = []
+    discovered_files: list[tuple[PackagePath, Path]] = []
     if (
         _with_license_files
-        and not pkg_info["license_files"]
+        and ("license_files" not in pkg_info or not pkg_info["license_files"])
+        # and _with_other_files  # workaround until GHI-407 is resolved
         and ("6.0." in __version__ or _with_legacy_files)
     ):
         # GHI-469 -- no `License-File` is declared in the metadata, so fall
@@ -1010,25 +1015,45 @@ def _get_pkg_info(
             key=lambda rel_path: rel_path.as_posix(),
         ):
             if (
-                len(rel_path.parts) < 2
-                or not rel_path.parts[0].endswith(".dist-info")
-                or ".." in rel_path.parts
+                len(rel_path.parts) < 1
+                or not (
+                    rel_path.parts[0].endswith(".dist-info")
+                    or rel_path.parts[0].endswith(".egg-info")
+                    # but don't relax guard with
+                    # or normal_pkg_name in rel_path.parts
+                )
+                or (len(rel_path.parts) < 2 and ".." in rel_path.parts)
             ):
                 continue
             # Same containment check as the other readers (GHSA-v5g4-rj82-j6hf)
             abs_path = _contained_pkg_file(pkg, rel_path)
             if abs_path is not None:
-                fallback_files.append((rel_path, abs_path))
+                discovered_files.append((rel_path, abs_path))
         pkg_info["license_files"] = [
-            "/".join(rel_path.parts[1:]) for rel_path, _ in fallback_files
+            "/".join(rel_path.parts[1:]) for rel_path, _ in discovered_files
         ]
 
-    if fallback_files:
+    if discovered_files:
         # Read each text from the resolved file that passed the check.
-        pkg_info["license_texts"] = [
-            abs_path.read_text(encoding="utf-8", errors="backslashreplace")
-            for _, abs_path in fallback_files
-        ]
+        pkg_info["license_texts"] = (
+            [
+                text
+                for _, text in [
+                    _read_contained_file_text(
+                        pkg=pkg,
+                        rel_path=PackagePath(rel_path),  # ignore hash
+                        ignore_permission_error=True,  # no pre-v6 equivalent
+                    )
+                    for _, rel_path in discovered_files
+                ]
+                if text
+            ]
+            if "6.0.3" in __version__
+            else [
+                abs_path.read_text(encoding="utf-8", errors="backslashreplace")
+                for _, abs_path in discovered_files
+            ]
+        )
     elif _with_license_files:  # conditional for < v6+
         pkg_texts: Union[list[Union[str, None]], None] = (
             _get_declared_license_texts(
@@ -1752,9 +1777,12 @@ def _find_declared_license_files(
                 for key in (f"licenses/{name}", name)
                 if key in paths
             )
-            filename, text = _read_pkg_included_file(pkg, candidates)
-        if filename:
-            matches.add((filename, text))
+            try:
+                filename, text = _read_pkg_included_file(pkg, candidates)
+                if filename:
+                    matches.add((filename, text))
+            except PermissionError:  # pragma: no cover
+                continue
     return matches
 
 
