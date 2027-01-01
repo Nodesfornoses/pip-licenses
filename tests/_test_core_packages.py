@@ -41,7 +41,8 @@ _NORMAL_PACKAGE = "some-normal-package"
 class ShouldSkipPackageDefaultsTests(unittest.TestCase):
     """The optional arguments of `_should_skip_package` use the defaults."""
 
-    def _names(self) -> list[str]:
+    @staticmethod
+    def _names() -> list[str]:
         """Return a normal package name and every system package name."""
         return [_NORMAL_PACKAGE, *SYSTEM_PACKAGES]
 

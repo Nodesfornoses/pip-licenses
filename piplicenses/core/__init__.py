@@ -611,7 +611,7 @@ def _is_readable_file(
         _raise_on_unreadable_file(any_path=abs_path)
         with (
             open(
-                abs_path,
+                abs_path,  # skipcq: PTC-W6004
                 mode="r",  # noqa: UP015 -- limits blast-radius to reading
                 buffering=-1,  # don't bother with buffer here (not going to read yet anyway)
                 encoding=encoding
@@ -838,7 +838,7 @@ def _read_pkg_included_file(
             _raw_path, file_text = _read_contained_file_text(
                 pkg,
                 rel_path,
-                ignore_permission_error=(not "6.0." in __version__),
+                ignore_permission_error=("6.0." not in __version__),
             )
         except PermissionError:
             continue  # GHI-526 -- skip on failure
@@ -1116,7 +1116,7 @@ def _get_pkg_info(
 
 def _get_python_sys_path(executable: str) -> list[str]:
     import json
-    import os
+    import os  # skipcq: PYL-W0404 -- used here but due to workarounds importing os already in module scope linter complains
     from subprocess import DEVNULL as _subprocess_DEVNULL  # nosec
     from subprocess import run as _subprocess_run  # nosec
 
@@ -1186,7 +1186,7 @@ def _get_python_sys_path(executable: str) -> list[str]:
         "import sys; print(f'{sys.version_info[0]}.{sys.version_info[1]}')"
     )
     # rationale: ruff just forgets to follow the common_args
-    version_output = _subprocess_run(  # nosec  # noqa: PLW1510
+    version_output = _subprocess_run(  # nosec  # noqa: PYL-W1510
         [executable, "-E", "-c", version_probe],
         **common_args,
     )
@@ -1205,7 +1205,7 @@ def _get_python_sys_path(executable: str) -> list[str]:
         interpreter_args.append("-P")
     script = "import json, sys; print(json.dumps(sys.path))"
     # rationale: ruff just forgets to follow the common_args
-    output = _subprocess_run(  # nosec  # noqa: PLW1510
+    output = _subprocess_run(  # nosec  # noqa: PYL-W1510
         [*interpreter_args, "-c", script],
         **common_args,
     )
@@ -1222,6 +1222,13 @@ def _filter_pkg_included_paths(
 ) -> set[PackagePath]:
     """
     Attempt to find the set of package's matching files included on-disk.
+
+    Dev note: starting in v6.1+ all files must be filtered and contained
+    or the file contents may NOT be allowed to be included in API output
+    nor used in reporting outputs. But all v2.6 spec complaint core metadata
+    must be supported (e.g., when files are declared and hashed and contained).
+
+    This function is not currently compliant; so not part of the public API.
     """
 
     def _guard_cwe_248_runtime_type_injection(
@@ -1967,10 +1974,10 @@ def find_license_from_classifier(classifiers: SetLike[str]) -> SetLike[str]:
     licenses = set()
     for classifier in classifiers:
         if classifier.startswith("License"):
-            license = classifier.split(" :: ")[-1]
+            _license = classifier.split(" :: ")[-1]
             # Through the declaration of 'Classifier: License :: OSI Approved'
-            if license != "OSI Approved":
-                licenses.add(license)
+            if _license != "OSI Approved":
+                licenses.add(_license)
 
     return licenses
 
@@ -2131,6 +2138,7 @@ def select_license_by_source(
     """
     license_set: set = (
         {license_expression}
+        # skipcq: PYL-R1714
         if (
             license_expression
             and license_expression != LICENSE_UNKNOWN
@@ -2157,6 +2165,7 @@ def select_license_by_source(
         else {}
     )
     license_classifier_set = set(license_classifier) or set()
+    # skipcq: PYL-R1714
     if (
         (
             (
@@ -2171,6 +2180,7 @@ def select_license_by_source(
         and len(license_classifier) > 0
     ):
         license_set.update(license_classifier_set)
+    # skipcq: PYL-R1714
     if (
         from_source == FromArg.META
         or from_source == FromArg.MIXED
