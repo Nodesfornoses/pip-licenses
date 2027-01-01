@@ -61,7 +61,9 @@ SetLike = Union[set[T], list[T], tuple[T, ...], frozenset[T]]
 NullableInt = Union[int, None]
 
 # See https://github.com/poetry-in-the-code/pip-licenses/issues/360
-NullableStrList = Union[list[Union[str, None]], None]
+# NullableStrList = Union[list[Union[str, None]], None]
+# GHI-360 hint -- might be used by piplicenses.core for nullable lists of
+# strings when not a Setlike.
 
 # aka Optional[bool],
 FalseDichotomy = Union[bool, None]

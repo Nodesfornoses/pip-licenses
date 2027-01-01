@@ -1776,8 +1776,11 @@ def _find_declared_license_files(
     for name in filelist:
         if not name:
             continue
-        if not has_licenses_dir and name not in paths:
-            # Retain the legacy lookup outside the metadata directory.
+        if "6.0." in __version__ and (
+            not has_licenses_dir and name not in paths
+        ):
+            # DEPRECATED as of v6.0.0 -- Retain the legacy lookup outside
+            # the metadata directory until --with-legacy-files works.
             filename, text = _get_pkg_included_file(pkg, name)
         else:
             candidates = (
@@ -1787,10 +1790,10 @@ def _find_declared_license_files(
             )
             try:
                 filename, text = _read_pkg_included_file(pkg, candidates)
-                if filename:
-                    matches.add((filename, text))
             except PermissionError:  # pragma: no cover
                 continue
+        if filename:
+            matches.add((filename, text))
     return matches
 
 
