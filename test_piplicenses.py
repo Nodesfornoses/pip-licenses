@@ -3108,7 +3108,7 @@ def test_different_python() -> None:
         args = create_parser().parse_args([python_arg, "-s", "-f=json"])
         pkgs = get_packages(args)
         package_names = sorted({f"{p['name']}" for p in pkgs})
-        assert (package_names != None)
+        assert package_names != None
 
     expected_packages = ["pip"]
     if sys.version_info < (3, 12, 0):

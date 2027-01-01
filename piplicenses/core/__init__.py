@@ -1186,7 +1186,8 @@ def _get_python_sys_path(executable: str) -> list[str]:
         "import sys; print(f'{sys.version_info[0]}.{sys.version_info[1]}')"
     )
     # rationale: ruff just forgets to follow the common_args
-    version_output = _subprocess_run(  # nosec  # noqa: PYL-W1510
+    # skipcq: PYL-W1510
+    version_output = _subprocess_run(  # nosec  # noqa: PLW1510
         [executable, "-E", "-c", version_probe],
         **common_args,
     )
@@ -1205,7 +1206,7 @@ def _get_python_sys_path(executable: str) -> list[str]:
         interpreter_args.append("-P")
     script = "import json, sys; print(json.dumps(sys.path))"
     # rationale: ruff just forgets to follow the common_args
-    output = _subprocess_run(  # nosec  # noqa: PYL-W1510
+    output = _subprocess_run(  # nosec  # noqa: PLW1510  # skipcq: PYL-W1510
         [*interpreter_args, "-c", script],
         **common_args,
     )
