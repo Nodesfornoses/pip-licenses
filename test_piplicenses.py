@@ -2319,9 +2319,57 @@ class CoreHelperTestCase(unittest.TestCase):
             ):
                 self.assertIsNone(
                     piplicenses.core._contained_pkg_file(
-                        pkg, PackagePath("res-1.0.dist-info/licenses/NOTICE")
+                        pkg,
+                        PackagePath("res-1.0.dist-info/licenses/NOTICE"),
+                        ignore_permission_error=True,  # handled
                     )
                 )
+                try:
+                    self.assertIsNotNone(
+                        piplicenses.core._get_pkg_info(
+                            pkg, with_license_files=True
+                        ),
+                    )
+                except (PermissionError, ValueError) as _:
+                    self.assertIsNone(_, "Expected an error to be suppressed!")
+
+    def test_declared_license_file_resolution_permission_error_raisable(
+        self,
+    ) -> None:
+        """GHI-526: PermissionError during Path.resolve propagates for declared files."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            dist_info = Path(tmp_dir) / "res-1.1.dist-info"
+            (dist_info / "licenses").mkdir(parents=True)
+            unreadable = dist_info / "licenses" / "NOTICE"
+            unreadable.write_text("SECRET", encoding="utf-8")
+            (dist_info / "METADATA").write_text(
+                "Metadata-Version: 2.4\nName: res\nVersion: 1.1\n"
+                "License-File: NOTICE\n",
+                encoding="utf-8",
+            )
+            (dist_info / "RECORD").write_text(
+                "res-1.1.dist-info/METADATA,,\n"
+                "res-1.1.dist-info/licenses/NOTICE,,\n"
+                "res-1.1.dist-info/RECORD,,\n",
+                encoding="utf-8",
+            )
+            pkg = Distribution.at(dist_info)
+            real_resolve = Path.resolve
+            blocked = unreadable
+            _file_string = "res-1.1.dist-info/licenses/NOTICE"
+
+            def guarded_resolve(path_obj: Path, strict: bool = False) -> Path:
+                if path_obj == blocked:
+                    raise PermissionError(f"cannot search {path_obj}")
+                return real_resolve(path_obj, strict=strict)
+
+            with patch.object(
+                Path, "resolve", autospec=True, side_effect=guarded_resolve
+            ):
+                with self.assertRaisesRegex(PermissionError, _file_string):
+                    _ = piplicenses.core._contained_pkg_file(
+                        pkg, PackagePath(_file_string)
+                    )
                 try:
                     self.assertIsNotNone(
                         piplicenses.core._get_pkg_info(

@@ -842,9 +842,12 @@ def _read_pkg_included_file(
             )
         except PermissionError:
             continue  # GHI-526 -- skip on failure
-        if _raw_path is None or (_raw_path != abs_path):  # pragma: no cover
+        if (
+            _raw_path is None or (_raw_path != abs_path) or not included_text
+        ):  # pragma: no cover
             # did the same path resolve? Or did it lose the read-race?
-            continue  # otherwise skip
+            continue  # skip unresolved or bad resolves
+            # GHI-526 -- and neuter unreadable issues in contents
         # otherwise select for return
         included_file = str(abs_path)
         included_text = file_text or LICENSE_UNKNOWN
@@ -1613,6 +1616,7 @@ def _contained_pkg_file(
     rel_path: PackagePath,
     *,
     trusted_install_root: Union[Path, None] = None,
+    ignore_permission_error: bool = False,
 ) -> Union[Path, None]:
     """Return a file's resolved path only if it stays inside the trusted root.
 
@@ -1620,7 +1624,7 @@ def _contained_pkg_file(
     strictly, so it must exist and symlinks are followed before containment is
     checked. A candidate whose resolved path is outside the root, is the root
     itself, or is not a regular file returns `None`. Lookup and path
-    resolution errors also fail closed, except that `PermissionError` is
+    resolution errors also fail closed, except that `PermissionError` can be
     propagated when `ignore_permission_error` is `False`.
 
     `rel_path` is assumed to come from the distribution's file inventory;
@@ -1718,10 +1722,17 @@ def _contained_pkg_file(
         if candidate == root or not candidate.is_file():
             return None
         return candidate
+    except PermissionError as _cause:
+        if ignore_permission_error is True:
+            del _cause  # skipcq: PTC-W0043 - cleanup any error and suppress
+            return None  # and fail-closed
+        # otherwise chain and propagate error to caller
+        raise PermissionError(
+            _cause.errno, _cause.strerror, str(rel_path)
+        ) from _cause  # or raise to fail-closed
     except (
         OSError,
         RuntimeError,
-        PermissionError,
         ValueError,
     ):  # fail closed.
         return None
