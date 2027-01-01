@@ -610,8 +610,8 @@ def _is_readable_file(
     try:
         _raise_on_unreadable_file(any_path=abs_path)
         with (
-            open(
-                abs_path,  # skipcq: PTC-W6004
+            open(  # skipcq: PTC-W6004  -- suppress deepsource here until v6.1
+                abs_path,
                 mode="r",  # noqa: UP015 -- limits blast-radius to reading
                 buffering=-1,  # don't bother with buffer here (not going to read yet anyway)
                 encoding=encoding
@@ -2139,12 +2139,11 @@ def select_license_by_source(
     """
     license_set: set = (
         {license_expression}
-        # skipcq: PYL-R1714
         if (
             license_expression
             and license_expression != LICENSE_UNKNOWN
             and (
-                from_source == FromArg.EXPRESSION
+                from_source == FromArg.EXPRESSION  # skipcq: PYL-R1714
                 or from_source == FromArg.MIXED
                 or from_source == FromArg.META
                 or from_source == FromArg.ALL
@@ -2166,12 +2165,11 @@ def select_license_by_source(
         else {}
     )
     license_classifier_set = set(license_classifier) or set()
-    # skipcq: PYL-R1714
     if (
         (
             (
                 (
-                    from_source == FromArg.CLASSIFIER
+                    from_source == FromArg.CLASSIFIER  # skipcq: PYL-R1714
                     or from_source == FromArg.MIXED
                 )
                 and not license_set  # GHI-414 -- see https://packaging.python.org/en/latest/specifications/core-metadata/#license
@@ -2181,9 +2179,8 @@ def select_license_by_source(
         and len(license_classifier) > 0
     ):
         license_set.update(license_classifier_set)
-    # skipcq: PYL-R1714
     if (
-        from_source == FromArg.META
+        from_source == FromArg.META  # skipcq: PYL-R1714
         or from_source == FromArg.MIXED
         or from_source == FromArg.ALL
     ) and license_meta_set:
