@@ -3820,6 +3820,25 @@ class MetadataVersionTests(unittest.TestCase):
         )
         self.assertEqual((0, 0), extract_metadata_version(metadata))
 
+    def test_non_string_value_is_oldest(self) -> None:
+        class MessageLike:
+            def __init__(self, value: object) -> None:
+                self._value = value
+
+            def get(self, key: str, default: object = None) -> object:
+                if key == "Metadata-Version":
+                    return self._value
+                return default
+
+        for value in [None, 2, 2.4, ["2.4"]]:
+            with self.subTest(value=value):
+                self.assertEqual(
+                    (0, 0),
+                    extract_metadata_version(
+                        MessageLike(value)  # type: ignore[arg-type]
+                    ),
+                )
+
 
 def test_pyproject_toml_args_parsed_correctly() -> None:
     # we test that parameters of different types are deserialized correctly

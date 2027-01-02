@@ -568,9 +568,7 @@ def extract_metadata_version(metadata: Message) -> tuple[int, ...]:
         (0, 0)
     """
     _raw = metadata.get("Metadata-Version")
-    if not isinstance(_raw, str):
-        return (0, 0)
-    _parts = _raw.strip().split(".")
+    _parts = _raw.strip().split(".") if isinstance(_raw, str) else []
     if len(_parts) < 2 or not all(
         _part.isascii() and _part.isdigit() for _part in _parts
     ):
