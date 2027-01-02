@@ -3762,56 +3762,63 @@ def test_extract_authors_and_maintainers_sorted_without_duplicates() -> None:
     assert ["Amy", "Zed"] == extract_maintainers(metadata)
 
 
-def test_extract_metadata_version_orders_versions_numerically() -> None:
-    versions = ["1.0", "1.1", "1.2", "2.1", "2.4", "2.5", "2.6"]
-    parsed = [
-        extract_metadata_version(
-            email.message_from_string(f"Metadata-Version: {version}\n")
+class MetadataVersionTests(unittest.TestCase):
+    def test_orders_versions_numerically(self) -> None:
+        versions = ["1.0", "1.1", "1.2", "2.1", "2.4", "2.5", "2.6"]
+        parsed = [
+            extract_metadata_version(
+                email.message_from_string(f"Metadata-Version: {version}\n")
+            )
+            for version in versions
+        ]
+
+        self.assertEqual(parsed, sorted(parsed))
+        for lower, upper in zip(parsed, parsed[1:]):
+            self.assertLess(lower, upper)
+
+        two_ten = extract_metadata_version(
+            email.message_from_string("Metadata-Version: 2.10\n")
         )
-        for version in versions
-    ]
+        self.assertEqual((2, 10), two_ten)
+        self.assertLess(parsed[-1], two_ten)
 
-    assert parsed == sorted(parsed)
-    assert all(lower < upper for lower, upper in zip(parsed, parsed[1:]))
-    # a two-digit minor still sorts after 2.5, unlike a text comparison
-    two_ten = extract_metadata_version(
-        email.message_from_string("Metadata-Version: 2.10\n")
-    )
-    assert (2, 10) == two_ten
-    assert parsed[-1] < two_ten
+    def test_strips_whitespace(self) -> None:
+        metadata = email.message_from_string("Metadata-Version:   2.4  \n")
 
+        self.assertEqual((2, 4), extract_metadata_version(metadata))
 
-def test_extract_metadata_version_strips_whitespace() -> None:
-    metadata = email.message_from_string("Metadata-Version:   2.4  \n")
+    def test_missing_or_malformed_is_oldest(self) -> None:
+        self.assertEqual(
+            (0, 0),
+            extract_metadata_version(
+                email.message_from_string("Name: demo\n")
+            ),
+        )
+        for value in ["", "2", "2.4.", "two", "2.x", "-1.0", "2 . 4"]:
+            with self.subTest(value=value):
+                metadata = email.message_from_string(
+                    f"Metadata-Version: {value}\n"
+                )
+                self.assertEqual((0, 0), extract_metadata_version(metadata))
 
-    assert (2, 4) == extract_metadata_version(metadata)
+        self.assertLess(
+            (0, 0),
+            extract_metadata_version(
+                email.message_from_string("Metadata-Version: 1.0\n")
+            ),
+        )
 
+    def test_int_limit_falls_back(self) -> None:
+        if not hasattr(sys, "set_int_max_str_digits"):
+            self.skipTest("int digit limit requires Python 3.11+")
 
-def test_extract_metadata_version_missing_or_malformed_is_oldest() -> None:
-    assert (0, 0) == extract_metadata_version(
-        email.message_from_string("Name: demo\n")
-    )
-    for value in ["", "2", "2.4.", "two", "2.x", "-1.0", "2 . 4"]:
-        metadata = email.message_from_string(f"Metadata-Version: {value}\n")
-        assert (0, 0) == extract_metadata_version(metadata), value
-    # still below the oldest published version
-    assert (0, 0) < extract_metadata_version(
-        email.message_from_string("Metadata-Version: 1.0\n")
-    )
-
-
-def test_extract_metadata_version_int_limit_falls_back() -> None:
-    if not hasattr(sys, "set_int_max_str_digits"):
-        pytest.skip("int digit limit requires Python 3.11+")
-    previous = sys.get_int_max_str_digits()
-    sys.set_int_max_str_digits(640)
-    try:
+        previous = sys.get_int_max_str_digits()
+        sys.set_int_max_str_digits(640)
+        self.addCleanup(sys.set_int_max_str_digits, previous)
         metadata = email.message_from_string(
             "Metadata-Version: 2." + "9" * 1000 + "\n"
         )
-        assert (0, 0) == extract_metadata_version(metadata)
-    finally:
-        sys.set_int_max_str_digits(previous)
+        self.assertEqual((0, 0), extract_metadata_version(metadata))
 
 
 def test_pyproject_toml_args_parsed_correctly() -> None:
