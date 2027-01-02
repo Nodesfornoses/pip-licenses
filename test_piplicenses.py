@@ -1949,7 +1949,7 @@ class CoreHelperTestCase(unittest.TestCase):
         """GHI-469: Declared, vendored licenses are reasonably picked up."""
         with tempfile.TemporaryDirectory() as tmp_dir:
             root = Path(tmp_dir)
-            dist_info = root / "foo-1.0.dist-info"
+            dist_info = root / "foo-1.1.dist-info"
             (dist_info / "licenses").mkdir(parents=True)
             (root / "foo" / "_vendor" / "bar").mkdir(parents=True)
             (dist_info / "METADATA").write_text(

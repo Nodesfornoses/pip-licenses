@@ -707,8 +707,10 @@ def _read_readable_file_text(
         raise ValueError(
             "[CWE-789] File exceeds the maximum allowed size"
         ) from None
-    text = _raw_buffer.decode(encoding, errors="backslashreplace").replace(
-        "\r", "\n"
+    text = (
+        _raw_buffer.decode(encoding, errors="backslashreplace")
+        .replace("\r\n", "\n")
+        .replace("\r", "\n")
     )
     return text
 
@@ -831,6 +833,7 @@ def _read_pkg_included_file(
         abs_path = _contained_pkg_file(
             pkg,
             rel_path,
+            ignore_permission_error=True,  # GHI-526 -- skip on failure
         )
         if not abs_path or not abs_path.is_file():
             continue  # pragma: no cover
@@ -999,7 +1002,8 @@ def _get_pkg_info(
             if value:
                 break
         pkg_info[field_name] = value  # type: ignore[assignment]
-
+    # all of the following file handling should be handled in the loop too, but
+    # has yet to be refactored to reduce the complexity found here:
     discovered_files: list[tuple[PackagePath, Path]] = []
     if (
         _with_license_files
@@ -1028,9 +1032,13 @@ def _get_pkg_info(
                 or (len(rel_path.parts) < 2 and ".." in rel_path.parts)
             ):
                 continue
-            # Same containment check as the other readers (GHSA-v5g4-rj82-j6hf)
-            abs_path = _contained_pkg_file(pkg, rel_path)
-            if abs_path is not None:
+            # different containment check as the other readers (GHSA-v5g4-rj82-j6hf)
+            abs_path = _contained_pkg_file(
+                pkg,
+                rel_path,
+                ignore_permission_error=True,
+            )  # suppresses errors to force old None
+            if abs_path is not None:  # and guards on None
                 discovered_files.append((rel_path, abs_path))
         pkg_info["license_files"] = [
             "/".join(rel_path.parts[1:]) for rel_path, _ in discovered_files
@@ -1077,7 +1085,7 @@ def _get_pkg_info(
             pkg_texts and None not in pkg_texts
         ):  # https://github.com/poetry-in-the-code/pip-licenses/pull/346#discussion_r3609573407
             pkg_info["license_texts"] = cast(list[str], pkg_texts)
-
+    # handle other files discovery and indexing here
     if _with_other_files:  # conditional for < v6+
         pkg_info["other_files"] = list(
             _filter_pkg_included_files(pkg, LICENSE_BY_OTHER_FILE_PATTERN),
@@ -1099,7 +1107,7 @@ def _get_pkg_info(
         )
         if pkg_other_texts is not None:
             pkg_info["other_texts"] = cast(list[str], pkg_other_texts)
-
+    # handle filtering options here
     if _filter_strings:
         _filter_code_page: str = str(
             kwargs.get(
@@ -1751,7 +1759,11 @@ def _filter_pkg_included_files(
     matched_rel_paths = _filter_pkg_included_paths(pkg, file_names_rgx)
     included_files_set: set[str] = set()
     for rel_path in matched_rel_paths:
-        abs_path = _contained_pkg_file(pkg, rel_path)
+        abs_path = _contained_pkg_file(
+            pkg,
+            rel_path,
+            ignore_permission_error=True,  # suppress
+        )
         if not abs_path or not abs_path.is_file():
             continue  # pragma: no cover
         included_file = str(rel_path)
