@@ -2172,8 +2172,8 @@ class CoreHelperTestCase(unittest.TestCase):
         # ...especially because it exists
         self.assertEqual(
             pkg_info["license_texts"],
-            [],  # empty as per legacy mode (this WILL break in v6.1+)
-        )  # THIS however should be blocked by the mock error
+            [LICENSE_UNKNOWN],  # empty as per legacy mode
+        )
         self.assertNotIn("license_file", pkg_info)
         self.assertNotIn("license_text", pkg_info)
 

@@ -1048,7 +1048,7 @@ def _get_pkg_info(
         # Read each text from the resolved file that passed the check.
         pkg_info["license_texts"] = (
             [
-                text
+                text if text is not None else LICENSE_UNKNOWN
                 for _, text in [
                     _read_contained_file_text(
                         pkg=pkg,
@@ -1057,7 +1057,6 @@ def _get_pkg_info(
                     )
                     for _, rel_path in discovered_files
                 ]
-                if text
             ]
             if "6.0.3" in __version__
             else [
